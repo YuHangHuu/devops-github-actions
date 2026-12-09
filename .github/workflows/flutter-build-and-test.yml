@@ -9,6 +9,14 @@ name: Format, Build & Test Flutter app
 on:
   workflow_call:
     inputs:
+      working-directory:
+        description: Directory (relative to the repository root) containing the Flutter app (defaults to the repository root)
+        default: '.'
+        type: string
+      filter-file:
+        description: Path (relative to the repository root) to the package filter file. Its globs must be relative to the repository root (defaults to .github/package-filters.yaml)
+        default: .github/package-filters.yaml
+        type: string
       build-timeout:
         description: Time (in minutes) after which the code generation will timeout
         default: 5
@@ -61,15 +69,36 @@ jobs:
         id: changed-paths-filter
         uses: wisemen-digital/devops-ga-changed-paths-filter@main
         with:
-          filter-file: .github/package-filters.yaml
+          filter-file: ${{ inputs.filter-file }}
 
   generate-code:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.build-timeout }}
+    outputs:
+      artifact-suffix: ${{ steps.artifact-suffix.outputs.suffix }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
     env:
       HAS_SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
+      - name: Determine artifact suffix
+        id: artifact-suffix
+        shell: bash
+        working-directory: .
+        env:
+          DIR: ${{ inputs.working-directory }}
+        run: |
+          # Empty for the repository root, otherwise the last folder, e.g. "-mobile" for "apps/mobile"
+          DIR="${DIR#./}"
+          DIR="${DIR%/}"
+          if [[ -z "$DIR" || "$DIR" == "." ]]; then
+            SUFFIX=""
+          else
+            SUFFIX="-$(basename "$DIR" | sed 's/[^A-Za-z0-9._-]/-/g')"
+          fi
+          echo "suffix=$SUFFIX" >> "$GITHUB_OUTPUT"
       - name: Set up SSH agent
         if: ${{ env.HAS_SSH_KEY == 'true' }}
         uses: webfactory/ssh-agent@v0.9.1
@@ -91,18 +120,18 @@ jobs:
           dart pub global activate intl_utils
           dart pub global run intl_utils:generate
       - name: Generate network package
-        if: ${{ inputs.generate-network && hashFiles('packages/generated_network/pubspec.yaml') != '' }}
-        working-directory: packages/generated_network
+        if: ${{ inputs.generate-network && hashFiles(format('{0}/packages/generated_network/pubspec.yaml', inputs.working-directory)) != '' }}
+        working-directory: ${{ inputs.working-directory }}/packages/generated_network
         run: dart run swagger_parser
       - name: Generate code with Melos
         run: dart run melos run build --no-select
       - name: Upload generated code
         uses: actions/upload-artifact@v4
         with:
-          name: generated-code
+          name: generated-code${{ steps.artifact-suffix.outputs.suffix }}
           path: |
-            lib
-            packages
+            ${{ inputs.working-directory }}/lib
+            ${{ inputs.working-directory }}/packages
 
   test:
     needs: [generate-matrix, generate-code]
@@ -113,7 +142,7 @@ jobs:
       matrix:
         deployment: ${{ fromJson(needs.generate-matrix.outputs.deployments) }}
     env:
-      WORKING_DIRECTORY: ${{ matrix.deployment.path == '.' && './' || format('packages/{0}', matrix.deployment.path) }}
+      WORKING_DIRECTORY: ${{ matrix.deployment.path == '.' && inputs.working-directory || format('{0}/packages/{1}', inputs.working-directory, matrix.deployment.path) }}
       HAS_SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
@@ -125,7 +154,8 @@ jobs:
       - name: Download generated code
         uses: actions/download-artifact@v4
         with:
-          name: generated-code
+          name: generated-code${{ needs.generate-code.outputs.artifact-suffix }}
+          path: ${{ inputs.working-directory }}
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -133,6 +163,7 @@ jobs:
           flutter-version: ${{ inputs.flutter-version }}
           cache: true
       - name: Run flutter pub get
+        working-directory: ${{ inputs.working-directory }}
         run: flutter pub get --enforce-lockfile
       - name: Analyze project source
         shell: bash
@@ -153,4 +184,4 @@ jobs:
           minimum-coverage: ${{ inputs.test-coverage }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           working-directory: ${{ env.WORKING_DIRECTORY }}
-          artifact-name: ${{ matrix.deployment.path }}-coverage
+          artifact-name: ${{ matrix.deployment.path }}-coverage${{ needs.generate-code.outputs.artifact-suffix }}
