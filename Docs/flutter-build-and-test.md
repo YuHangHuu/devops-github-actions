@@ -2,38 +2,63 @@
 
 ## Description
 
-This workflow will format, build, analyze & test a Flutter application.
-
-### Verify-formatting
-
-This job runs a dart format command that uses formatting rules from `analysis_options.yaml`
+This workflow will format, build, analyze & test a Flutter application. The app can live in the repository root or in a folder of a monorepo, e.g. `apps/mobile`.
 
 ### Generate-matrix
 
-This requires a `package-filters.yaml` file in the `.github` folder of the repository. Generates a matrix for the listed options so the next steps can run async. 
+This requires a `package-filters.yaml` file in the `.github` folder of the repository (or the file given in `filter-file`). Generates a matrix for the listed options so the test jobs can run in parallel. Its globs are relative to the repository root.
 
-The root app has to be defined as `.`
+The root app has to be defined as `.`, the other entries are folders in `<working-directory>/packages`.
 
 ### Generate-code
 
-Uses dart build runner to generate code used by packages. Creates artifacts that are combined in the next job.
+Generates all code once and shares it with the test jobs:
 
-### Merge
-
-Merge generated artifacts because test job needs all generated code to be compilable.
+1. Runs `flutter pub get --enforce-lockfile` and verifies the formatting (rules from `analysis_options.yaml`) unless `skip-formatting` is set.
+2. Generates the translations with `intl_utils`.
+3. Generates the OpenAPI schema of the monorepo API with `pnpm -w turbo run api#generate:open-api` if `generate-api` is set, after setting up pnpm (`packageManager` in `package.json`) and Node (`node-version-file`) and running `pnpm install --frozen-lockfile`.
+4. Generates the network package in `packages/generated_network` with `swagger_parser` if it exists and `generate-network` is set.
+5. Runs build_runner with `melos run build`.
+6. Uploads the `lib` and `packages` folders of `working-directory` as an artifact.
 
 ### Test
 
-Fixes artifact paths and runs tests with coverage. This job requires at least one test to be able to report coverage.
+For every entry of the matrix in parallel: downloads the generated code, analyzes the package and runs its tests with coverage. This job requires at least one test to be able to report coverage.
 
 ## Inputs
 
 | Input | Description |
 | ----- | ----------- |
+| `working-directory` | Directory containing the Flutter app, e.g. `apps/mobile` (defaults to `.`) |
+| `filter-file` | Package filter file, its globs are relative to the repository root (defaults to `.github/package-filters.yaml`) |
+| `flutter-version` | Flutter version, e.g. `3.35.4` or `3.35.x` (defaults to the latest stable version) |
+| `generate-network` | Generate the network package in `packages/generated_network` with `swagger_parser` (defaults to `true`) |
+| `generate-api` | Generate the OpenAPI schema of the monorepo API with `pnpm -w turbo run api#generate:open-api` before the network package is generated (defaults to `false`) |
+| `node-version-file` | File with the Node version for `generate-api` (defaults to `.nvmrc`) |
 | `build-timeout` | Time in minutes after which the generate-code job will timeout (defaults to `5`) |
 | `test-timeout` | Time in minutes after which the test job will timeout (defaults to `5`) |
 | `test-coverage` | Minimum required code coverage for test step to pass (defaults to `0`) |
+| `skip-formatting` | Skip the formatting check (defaults to `false`) |
+| `skip-reporting` | Skip the coverage report (defaults to `false`) |
+
+| Secret | Description |
+| ------ | ----------- |
+| `SSH_PRIVATE_KEY` | Private SSH key(s) used to fetch git dependencies from private repositories (optional) |
 
 ## Outputs
 
-The build job will generate an artifact with the contents of the `dist` and `_build` folders.
+The generate-code job uploads the generated code as the `generated-code` artifact (suffixed with the last folder of `working-directory`, e.g. `generated-code-mobile`). Every test job uploads its coverage report.
+
+## Example
+
+```yaml
+jobs:
+  mobile:
+    uses: wisemen-digital/devops-github-actions/.github/workflows/flutter-build-and-test.yml@v1
+    with:
+      working-directory: apps/mobile
+      generate-api: true
+      build-timeout: 10
+    secrets:
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+```

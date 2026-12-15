@@ -49,6 +49,14 @@ on:
         description: Generate the network package in packages/generated_network with swagger_parser (defaults to true)
         default: true
         type: boolean
+      generate-api:
+        description: Generate the OpenAPI schema of the monorepo API with "pnpm -w turbo run api#generate:open-api" before the network package is generated. Installs pnpm (packageManager in package.json) and Node first (defaults to false)
+        default: false
+        type: boolean
+      node-version-file:
+        description: File (relative to the repository root) with the Node version for generate-api (defaults to .nvmrc)
+        default: .nvmrc
+        type: string
     secrets:
       SSH_PRIVATE_KEY:
         description: Private SSH key(s) used to fetch git dependencies from private repositories
@@ -119,6 +127,21 @@ jobs:
         run: |
           dart pub global activate intl_utils
           dart pub global run intl_utils:generate
+      - name: Set up pnpm
+        if: ${{ inputs.generate-api }}
+        uses: pnpm/action-setup@v6
+      - name: Set up Node
+        if: ${{ inputs.generate-api }}
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: pnpm
+      - name: Generate API
+        if: ${{ inputs.generate-api }}
+        working-directory: .
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm -w turbo run api#generate:open-api
       - name: Generate network package
         if: ${{ inputs.generate-network && hashFiles(format('{0}/packages/generated_network/pubspec.yaml', inputs.working-directory)) != '' }}
         working-directory: ${{ inputs.working-directory }}/packages/generated_network
