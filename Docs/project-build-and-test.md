@@ -69,6 +69,12 @@ jobs:
 
 Set `cache-mode: read` on the PR job that calls `project-build-and-test.yml`. This applies to all GitHub Actions caches in the called jobs. Checks still perform a frozen install and fetch any packages missing from the store. Use the manual dispatch to refill an evicted archive.
 
+## Variables & Secrets
+
+| Name | Description | Type | Required |
+| ---- | ----------- | ---- | -------- |
+| `TYPE_CHECK_TIMEOUT` | Time in minutes after which the type-check job will timeout. Defaults to `5` | Variable | No |
+
 ## Inputs
 
 | Input | Description |
@@ -91,7 +97,6 @@ Set `cache-mode: read` on the PR job that calls `project-build-and-test.yml`. Th
 | `test-redis-image` | Redis image to use for the tests, defaults to `redis:alpine` |
 | `test-typesense-enabled` | Whether or not to create the Typesense service (defaults to `false`) |
 | `test-typesense-image` | Typesense image to use for the tests, defaults to `typesense/typesense:26.0` |
-| `type-check-timeout` | Time in minutes after which the type-check job will timeout (defaults to `5`) |
 
 ## Outputs
 

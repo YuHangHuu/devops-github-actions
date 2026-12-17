@@ -11,6 +11,7 @@ on:
     # Depends on the following vars
     # - RUNNER_DEFAULT
     # - RUNNER_TEST
+    # - TYPE_CHECK_TIMEOUT (optional, minutes, defaults to 5)
     inputs:
       danger-enabled:
         description: Run Danger checks
@@ -36,10 +37,6 @@ on:
         description: Install only the root tools, app and workspace dependencies in each app test job
         default: false
         type: boolean
-      type-check-timeout:
-        description: Time (in minutes) after which the type-check job will timeout
-        default: 5
-        type: number
       # Test services configuration
       test-mssql-enabled:
         description: Enable MSSQL test service (defaults to false)
@@ -223,7 +220,7 @@ jobs:
     name: Type Check Application
     needs: [generate-matrix]
     runs-on: ${{ vars.RUNNER_DEFAULT || 'ubuntu-latest' }}
-    timeout-minutes: ${{ inputs.type-check-timeout }}
+    timeout-minutes: ${{ fromJSON(vars.TYPE_CHECK_TIMEOUT || '5') }}
     steps:
       - name: Setup Node environment
         id: setup
